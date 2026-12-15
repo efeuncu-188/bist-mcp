@@ -66,7 +66,7 @@ def support_resistance(df: pd.DataFrame, price: float, lookback: int = 250, w: i
     levels = sorted(piv_hi + piv_lo)
     clusters: list[list[float]] = []
     for lv in levels:  # birbirine %1,5'ten yakın seviyeleri birleştir
-        if clusters and abs(lv - clusters[-1][-1]) / clusters[-1][-1] <= tol:
+        if clusters and abs(lv - clusters[-1][0]) / clusters[-1][0] <= tol:  # kümenin en altına göre: zincirleme büyümesin
             clusters[-1].append(lv)
         else:
             clusters.append([lv])
