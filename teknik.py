@@ -45,8 +45,13 @@ def bollinger(close: pd.Series, n: int = 20, k: float = 2.0):
     return mid - k * sd, mid, mid + k * sd
 
 
-def support_resistance(df: pd.DataFrame, price: float, lookback: int = 120, w: int = 5, tol: float = 0.015):
-    """Son `lookback` mumdaki dönüş noktalarından (pivot) destek ve direnç seviyeleri."""
+def support_resistance(df: pd.DataFrame, price: float, lookback: int = 120, w: int = 5, tol: float = 0.015,
+                       averages: dict[str, float] | None = None):
+    """Son `lookback` mumdaki dönüş noktalarından (pivot) ve önemli ortalamalardan destek/direnç seviyeleri.
+
+    Güç: "güçlü" = en az 2 kez test edilmiş, ya da 1 test + bir ortalamayla çakışıyor;
+    "orta" = tek test edilmiş ya da sadece bir hareketli ortalama.
+    """
     d = df.tail(lookback)
     hi, lo = d["High"], d["Low"]
     piv_hi = hi[(hi == hi.rolling(2 * w + 1, center=True).max())].tolist()
@@ -58,15 +63,31 @@ def support_resistance(df: pd.DataFrame, price: float, lookback: int = 120, w: i
             clusters[-1].append(lv)
         else:
             clusters.append([lv])
-    zones = [(sum(c) / len(c), len(c)) for c in clusters]
-    sup = sorted([z for z in zones if z[0] < price], key=lambda z: -z[0])[:3]
-    res = sorted([z for z in zones if z[0] > price], key=lambda z: z[0])[:3]
-    fmt = lambda zs: [{"level": _r(z[0]), "touches": z[1]} for z in zs]
-    out = {"support": fmt(sup), "resistance": fmt(res)}
+    zones = [{"level": sum(c) / len(c), "touches": len(c), "with": []} for c in clusters]
+    for name, val in (averages or {}).items():
+        if val is None or val != val:
+            continue
+        near = [z for z in zones if abs(z["level"] - val) / val <= tol]
+        if near:
+            near[0]["with"].append(name)
+        else:
+            zones.append({"level": val, "touches": 0, "with": [name]})
+
+    def fmt(z: dict) -> dict:
+        strong = z["touches"] >= 2 or (z["touches"] >= 1 and z["with"])
+        item = {"level": _r(z["level"]), "strength": "güçlü" if strong else "orta", "touches": z["touches"]}
+        if z["with"]:
+            item["note"] = " + ".join(z["with"])
+        return item
+
+    sup = sorted([z for z in zones if z["level"] < price], key=lambda z: -z["level"])[:4]
+    res = sorted([z for z in zones if z["level"] > price], key=lambda z: z["level"])[:4]
+    out = {"support": [fmt(z) for z in sup], "resistance": [fmt(z) for z in res],
+           "strength_rule": "güçlü: en az 2 test ya da test + ortalama çakışması; orta: tek test ya da sadece ortalama"}
     if not sup:
-        out["support"] = [{"level": _r(d["Low"].min()), "touches": 1, "note": "dönem dibi"}]
+        out["support"] = [{"level": _r(d["Low"].min()), "strength": "orta", "touches": 1, "note": "dönem dibi"}]
     if not res:
-        out["resistance"] = [{"level": _r(d["High"].max()), "touches": 1, "note": "dönem zirvesi"}]
+        out["resistance"] = [{"level": _r(d["High"].max()), "strength": "orta", "touches": 1, "note": "dönem zirvesi"}]
     return out
 
 
@@ -157,7 +178,10 @@ def analyze(df: pd.DataFrame) -> dict:
         "score": score,
         "reasons": reasons,
         "indicators": ind,
-        "levels": support_resistance(df, price),
+        "levels": support_resistance(df, price, averages={
+            "50 günlük ortalama": _r(sma[50].iloc[-1]) if n >= 50 else None,
+            "50 günlük üssel ortalama": _r(ema[50].iloc[-1]) if n >= 50 else None,
+            "200 günlük ortalama": _r(sma[200].iloc[-1]) if n >= 200 else None}),
         "bars_used": n,
         "last_date": str(df.index[-1])[:10],
         "disclaimer": "Bu, fiyat verisinden mekanik olarak hesaplanmış teknik görünümdür; yatırım tavsiyesi değildir.",
