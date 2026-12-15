@@ -14,6 +14,7 @@ Borsa İstanbul hisselerini, teknik görünümü, analist görüşlerini ve KAP 
 | `get_quotes` | Birden fazla hisse için aynı bilgiler (en fazla 30) | `tickers=["TUPRS","ASELS","KRDMB"]` |
 | `get_history` | Geçmiş fiyatlar ve dönem değişimi | `ticker="ASELS", period="3mo"` |
 | `get_technical_analysis` | **Eklentinin kendi analizi**: ortalamalar, RSI, MACD, Bollinger, destek/direnç ve gerekçeli özet sinyal | `ticker="TUPRS", period="1y"` |
+| `get_fundamentals` | **Temel analiz verisi**: F/K, PD/DD, FD/FAVÖK, kâr marjları, özsermaye kârlılığı, net borç, büyüme, çeyreklik tablolar; isteğe bağlı benzer hisselerle karşılaştırma | `ticker="TUPRS", peers=["PETKM"]` |
 | `get_analyst_views` | **Başkalarının görüşleri**, her biri kaynak ve tarihle (aşağıda) | `ticker="TUPRS"` |
 | `add_analyst_view` | Okuduğun bir analist / aracı kurum görüşünü kendi notlarına kaydeder | `ticker="TUPRS", source="İş Yatırım", date="2026-12-12", rating="AL", target_price=250` |
 | `get_kap_news` | Şirketin son KAP bildirimleri | `ticker="ASELS", days=7` |

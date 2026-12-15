@@ -1,6 +1,6 @@
 """BIST Takip - Borsa İstanbul hisselerini izlemek için MCP sunucusu.
 
-Araçlar: get_quote, get_quotes, get_history, get_technical_analysis,
+Araçlar: get_quote, get_quotes, get_history, get_technical_analysis, get_fundamentals,
         get_analyst_views, add_analyst_view, get_kap_news
 Çalıştırma:
     python server.py                      # yerel (stdio) - Claude Code için
@@ -182,6 +182,50 @@ def get_technical_analysis(ticker: str, period: str = "1y") -> dict:
     out = teknik.analyze(df)
     return {"ticker": _base(ticker), "period": period, "source": "test verisi" if FAKE else "Yahoo Finance",
             "kind": "eklentinin kendi hesapladığı teknik görünüm", **out}
+
+
+@mcp.tool()
+def get_fundamentals(ticker: str, peers: list[str] | None = None) -> dict:
+    """TEMEL ANALİZ verisi: F/K, PD/DD, FD/FAVÖK, FD/Satış, temettü verimi; net/FAVÖK/brüt kâr marjı,
+    özsermaye kârlılığı; net borç, net borç/FAVÖK, borç/özsermaye, cari oran; çeyreklik büyüme;
+    son 4 çeyrek toplamı (yıllık) gelir, FAVÖK, net kâr; son çeyrek ve yıl tabloları.
+    Yahoo'nun hazır çarpanı boşsa finansal tablolardan hesaplanır (valuation.sources hangisi olduğunu söyler).
+    peers: sektör karşılaştırması için en fazla 6 benzer hisse (ör. ['PETKM','AYGAZ']).
+    Tutarlar TL, oranlar %. Teknik görünüm için get_technical_analysis kullanın.
+    Bilgi amaçlıdır, yatırım tavsiyesi değildir."""
+    import temel
+
+    code = _base(ticker)
+    if FAKE:
+        f = temel.fake_fundamentals(code)
+    else:
+        import yfinance as yf
+        try:
+            f = temel.fundamentals(yf.Ticker(_yahoo_symbol(ticker)))
+        except Exception as e:  # noqa: BLE001
+            return {"ticker": code, "error": f"temel veriler alınamadı: {str(e)[:300]}"}
+    out = {"ticker": code, "kind": "temel analiz verisi", **f,
+           "source": "test verisi" if FAKE else "Yahoo Finance (finansal tablolar ve çarpanlar)"}
+    if peers:
+        comp = {}
+        for p in [x for x in peers if x][:6]:
+            pc = _base(p)
+            try:
+                pf = temel.fake_fundamentals(pc) if FAKE else temel.fundamentals(
+                    __import__("yfinance").Ticker(_yahoo_symbol(p)))
+                comp[pc] = temel.peer_multiples(pf)
+            except Exception as e:  # noqa: BLE001
+                comp[pc] = {"error": str(e)[:200]}
+        vals = lambda k: [v[k] for v in comp.values() if isinstance(v.get(k), (int, float)) and v[k] > 0]
+        med = {}
+        for k in ("fk", "pd_dd", "fd_favok"):
+            xs = sorted(vals(k))
+            if xs:
+                m = len(xs) // 2
+                med[k] = xs[m] if len(xs) % 2 else round((xs[m - 1] + xs[m]) / 2, 2)
+        out["peers"] = comp
+        out["peer_median"] = med
+    return out
 
 
 # ------------------------------------------------- üçüncü taraf görüşleri
