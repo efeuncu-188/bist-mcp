@@ -332,11 +332,15 @@ def _kap_oid(kap, code: str) -> tuple[str | None, dict]:
             continue
         tried[mtype] = f"{len(rows)} kayıt"
         for r in rows:
-            oid = r.get("memberOid")
-            for c in (r.get("stockCodes") or "").split(","):
+            oid = r.get("memberOid") or r.get("mkkMemberOid") or r.get("oid")
+            codes = ",".join(str(v) for k, v in r.items()
+                             if v and "code" in k.lower() and isinstance(v, str))
+            for c in codes.replace(";", ",").replace(" ", ",").split(","):
                 c = c.strip().upper()
                 if c and oid:
                     _KAP_OIDS.setdefault(c, oid)
+        if rows and mtype == "IGS":
+            tried["IGS_ornek"] = {k: (str(v)[:40] if v is not None else None) for k, v in list(rows[0].items())[:12]}
         if code in _KAP_OIDS:
             return _KAP_OIDS[code], tried
     return None, tried
