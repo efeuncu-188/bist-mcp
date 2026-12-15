@@ -1,0 +1,4 @@
+mcp>=2.3,<3
+yfinance>=1.0
+kap-client>=1.2
+pandas>=2.0
