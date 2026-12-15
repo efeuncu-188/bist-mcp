@@ -311,6 +311,37 @@ def add_analyst_view(ticker: str, source: str, date: str, rating: str = "", targ
     return {"saved": item, "total_notes": len(notes), "file": NOTES_PATH.name}
 
 
+_KAP_OIDS: dict[str, str] = {}
+# IGS = işlem gören şirketler (borsadaki hisseler); diğerleri kap-client'ın baktığı üye türleri
+_KAP_MEMBER_TYPES = ["IGS", "YK", "HT", "PYS", "BDK", "DCS", "DDK", "DK", "KVH"]
+
+
+def _kap_oid(kap, code: str) -> tuple[str | None, dict]:
+    """Hisse kodunu KAP üye OID'sine çevirir. Bulamazsa üye türü başına ne olduğunu döner."""
+    if code in _KAP_OIDS:
+        return _KAP_OIDS[code], {}
+    from kap_client._endpoints import COMPANY_ITEMS_URL
+
+    http = kap._require_http()
+    tried: dict[str, str] = {}
+    for mtype in _KAP_MEMBER_TYPES:
+        try:
+            rows = http.get(f"{COMPANY_ITEMS_URL}/{mtype}/A")
+        except Exception as e:  # noqa: BLE001
+            tried[mtype] = f"hata: {str(e)[:150]}"
+            continue
+        tried[mtype] = f"{len(rows)} kayıt"
+        for r in rows:
+            oid = r.get("memberOid")
+            for c in (r.get("stockCodes") or "").split(","):
+                c = c.strip().upper()
+                if c and oid:
+                    _KAP_OIDS.setdefault(c, oid)
+        if code in _KAP_OIDS:
+            return _KAP_OIDS[code], tried
+    return None, tried
+
+
 @mcp.tool()
 def get_kap_news(ticker: str, days: int = 7, limit: int = 20) -> dict:
     """Bir şirketin son KAP bildirimleri (başlık, özet, tarih, link). Örnek: ticker='ASELS', days=7."""
@@ -323,16 +354,20 @@ def get_kap_news(ticker: str, days: int = 7, limit: int = 20) -> dict:
         return {"ticker": code, "days": days, "count": len(items), "items": items, "source": "test verisi"}
     try:
         from kap_client import Kap  # pip install kap-client (MIT, üçüncü taraf)
-
-        end = date.today()
-        with Kap() as kap:
-            ds = kap.fetch_disclosures(code, end - timedelta(days=days), end)
-        items = [{"date": d.publish_datetime.isoformat() if d.publish_datetime else None,
-                  "subject": d.subject, "summary": d.summary, "url": d.url} for d in ds[:limit]]
     except ImportError:
         return {"ticker": code, "error": "kap-client kurulu değil: pip install kap-client"}
-    except Exception as e:
-        return {"ticker": code, "error": f"KAP bildirimleri alınamadı: {e}"}
+    end = date.today()
+    try:
+        with Kap() as kap:
+            oid, tried = _kap_oid(kap, code)
+            if not oid:
+                return {"ticker": code, "error": "Şirket KAP üye listesinde bulunamadı.",
+                        "kap_member_lists": tried}
+            ds = kap.fetch_disclosures(oid, end - timedelta(days=days), end)
+        items = [{"date": d.publish_datetime.isoformat() if d.publish_datetime else None,
+                  "subject": d.subject, "summary": d.summary, "url": d.url} for d in ds[:limit]]
+    except Exception as e:  # noqa: BLE001
+        return {"ticker": code, "error": f"KAP bildirimleri alınamadı: {str(e)[:300]}"}
     return {"ticker": code, "days": days, "count": len(items), "items": items, "source": "KAP (kap.org.tr)"}
 
 
