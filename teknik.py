@@ -45,7 +45,7 @@ def bollinger(close: pd.Series, n: int = 20, k: float = 2.0):
     return mid - k * sd, mid, mid + k * sd
 
 
-def support_resistance(df: pd.DataFrame, price: float, lookback: int = 120, w: int = 5, tol: float = 0.015,
+def support_resistance(df: pd.DataFrame, price: float, lookback: int = 250, w: int = 5, tol: float = 0.015,
                        averages: dict[str, float] | None = None):
     """Son `lookback` mumdaki dönüş noktalarından (pivot) ve önemli ortalamalardan destek/direnç seviyeleri.
 
@@ -56,6 +56,13 @@ def support_resistance(df: pd.DataFrame, price: float, lookback: int = 120, w: i
     hi, lo = d["High"], d["Low"]
     piv_hi = hi[(hi == hi.rolling(2 * w + 1, center=True).max())].tolist()
     piv_lo = lo[(lo == lo.rolling(2 * w + 1, center=True).min())].tolist()
+    # son birkaç mumdaki dip/tepe henüz "onaylı" pivot değildir ama güncel seviyedir
+    recent = d.tail(w + 1)
+    if len(d) > 2 * w:
+        if float(recent["Low"].min()) == float(d.tail(2 * w + 1)["Low"].min()):
+            piv_lo.append(float(recent["Low"].min()))
+        if float(recent["High"].max()) == float(d.tail(2 * w + 1)["High"].max()):
+            piv_hi.append(float(recent["High"].max()))
     levels = sorted(piv_hi + piv_lo)
     clusters: list[list[float]] = []
     for lv in levels:  # birbirine %1,5'ten yakın seviyeleri birleştir
